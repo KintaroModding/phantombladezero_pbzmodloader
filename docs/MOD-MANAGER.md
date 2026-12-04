@@ -66,6 +66,10 @@ refuses a build it cannot match. Nothing else needs a change per patch.
 A mod is a folder `ProjectPBZ/PBZModLoader/mods/<id>/` with a `main.js`. `<id>` uses letters, digits, `_` and `-`. Existing mods ship this path in their zips,
 so a manager that accepts it installs them as they are.
 
+Since 2.2.0 a mod folder may also hold `patches.txt`, the mod's code patches (README, "Code patches"). It belongs to the
+mod like `main.js`: install and remove it with the folder, and do not change it. The loader reads it only at game start, so
+after installing or removing such a mod, the player restarts the game; Alt+F5 is not enough.
+
 Pak mods that change game scripts go into `~mods` as always. With this loader they need neither UE4SS nor a separate bypass.
 UE4SS C++ BYPASS runs next to it without a problem, but it is no longer needed.
 

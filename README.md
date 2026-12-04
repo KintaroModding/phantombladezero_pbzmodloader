@@ -46,6 +46,8 @@ To install by hand:
 
 The [install guide](runtime/PBZModLoader-Install-Guide.txt) in the zip explains the alternative entries, updates and removal. Mod managers: see [docs/MOD-MANAGER.md](docs/MOD-MANAGER.md).
 
+**Updating from version 2.1.x:** close the game and replace only the DLL of your entry (for example `version.dll` next to the game exe). Keep everything else.
+
 **Updating from version 2.0.x:** close the game, replace the DLL and `LICENSES.txt`, and add the start file. Keep `mods/` and `mods.ini`.
 
 **Updating from version 1.0.x:** do the same. Then remove `manager.js`, `generated-config.js`, `generated-mods/` and `generated-reloads/` from `ProjectPBZ/Content/JavaScript/PBZModLoader/`, and `ProjectPBZ/PBZModLoader/compiler/`, `ProjectPBZ/PBZModLoader/evidence/` and `ProjectPBZ/PBZModLoader/TOOLCHAIN-LICENSE.txt`. The new start file replaces the old `bootstrap.js` in that folder. Keep `mods/` and `mods.ini`.
@@ -185,6 +187,8 @@ GNU General Public License, version 3: see [LICENSE](LICENSE). The DLLs include 
 4. 从原游戏平台启动游戏。
 
 压缩包内的[安装说明](runtime/PBZModLoader-Install-Guide.txt)介绍了备用入口、更新和卸载。MOD 管理器请参阅 [docs/MOD-MANAGER.md](docs/MOD-MANAGER.md)。
+
+**从 2.1.x 更新：** 退出游戏，只替换你所用入口的 DLL（例如游戏 exe 旁的 `version.dll`）。其他文件全部保留。
 
 **从 2.0.x 更新：** 退出游戏，替换 DLL 和 `LICENSES.txt`，并添加启动文件。保留 `mods/` 和 `mods.ini`。
 
