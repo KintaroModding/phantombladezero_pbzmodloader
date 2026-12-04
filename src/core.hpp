@@ -69,15 +69,17 @@ std::string jsonPath(const fs::path& path) {
     }
     return result;
 }
-// mods.ini is optional: without it, every discovered MOD loads. The result is JSON.
-std::string config(const fs::path& root) {
+// One MOD of the list: its entry file below the root, and whether it runs.
+struct ModEntry { std::string id,entry; bool enabled; bool typescriptOnly; };
+// mods.ini is optional: without it, every discovered MOD loads. report=false keeps the log quiet for a second reading.
+std::vector<ModEntry> modList(const fs::path& root,bool report=true) {
     fs::path p=root/L"mods.ini";
     if(fs::is_regular_file(p) && ini(p,L"Loader",L"Version")!=L"1") throw std::runtime_error("Unsupported config version");
     auto countValue=ini(p,L"Loader",L"Count");
     int count=countValue.empty()?0:number(countValue,128); std::set<std::string> ids;
     struct Mod { std::string id,entry; bool enabled; };
     std::vector<Mod> mods;
-    std::string result="{\"version\":1,\"root\":\""+jsonPath(fs::absolute(root))+"\",\"mods\":[";
+    std::vector<ModEntry> list;
     for(int i=0;i<count;++i) {
         auto section=L"Mod."+std::to_wstring(i);
         auto id=utf8(ini(p,section,L"Id")), entry=utf8(ini(p,section,L"Entry"));
@@ -118,13 +120,23 @@ std::string config(const fs::path& root) {
         // The player package holds no compiler. Say why such a MOD does not run.
         bool typescriptOnly=fs::u8path(entry).extension()==L".ts";
         if(typescriptOnly) {
-            if(enabled) log("MOD "+id+" skipped: TypeScript source without main.js; its author must ship compiled JavaScript");
+            if(enabled && report) log("MOD "+id+" skipped: TypeScript source without main.js; its author must ship compiled JavaScript");
             enabled=false;
             entry=entry.substr(0,entry.size()-3)+".js";
         }
-        if(i) result+=",";
-        result+="{\"id\":\""+id+"\",\"enabled\":"+(enabled?"true":"false")+",\"entry\":\""+entry+"\"";
-        if(typescriptOnly) result+=",\"note\":\"TypeScript source without main.js\"";
+        list.push_back({id,entry,enabled,typescriptOnly});
+    }
+    return list;
+}
+// The MOD list as JSON, for the embedded manager.
+std::string config(const fs::path& root) {
+    std::string result="{\"version\":1,\"root\":\""+jsonPath(fs::absolute(root))+"\",\"mods\":[";
+    bool first=true;
+    for(const auto& mod:modList(root)) {
+        if(!first) result+=",";
+        first=false;
+        result+="{\"id\":\""+mod.id+"\",\"enabled\":"+(mod.enabled?"true":"false")+",\"entry\":\""+mod.entry+"\"";
+        if(mod.typescriptOnly) result+=",\"note\":\"TypeScript source without main.js\"";
         result+="}";
     }
     return result+"]}";
@@ -179,6 +191,7 @@ void rel32(Bytes& b,U64 from,U64 to) {
 }
 void absoluteJump(Bytes& b,U64 target) { b.insert(b.end(),{0xff,0x25,0,0,0,0}); imm64(b,target); }
 #include "signatures.hpp"
+#include "code-patches.hpp"
 ImageView snapshotImage(HANDLE p,U64 base) {
     IMAGE_DOS_HEADER dos{}; read(p,base,&dos,sizeof(dos));
     if(dos.e_magic!=IMAGE_DOS_SIGNATURE || dos.e_lfanew<=0 || dos.e_lfanew>0x100000) throw std::runtime_error("Invalid PE DOS header");

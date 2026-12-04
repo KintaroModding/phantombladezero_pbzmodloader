@@ -61,6 +61,8 @@ Version=1
 Enabled=1
 ; 0 refuses pak mods that change game scripts.
 AllowScriptPaks=1
+; 0 refuses the code patches of mods (patches.txt).
+AllowCodePatches=1
 
 [Mods]
 ; 0 turns one mod off.
@@ -75,6 +77,16 @@ A mod is a folder such as `ProjectPBZ/PBZModLoader/mods/my-mod/` with a `main.js
 - **Modules work as in the game.** Use `require('./helper')` for your own files, JSON included, and `require('ue')`, `require('puerts')` or `require('Library/TsHelper')` for the game's.
 - **Export `stop()`.** The loader starts a mod by running `main.js`. Before a reload it calls and awaits `stop()`, so clear your timers and unsubscribe from events there. If `stop()` is missing or fails, the existing instance is retained and its replacement is not loaded.
 - **Read the log.** Lines from `console.log` that start with `[PBZMOD]` reach `loader.log`, and so do the game's warnings and errors.
+- **Code patches, when JavaScript cannot do it.** A few changes need the game's machine code, for example a constant built into it. Put `patches.txt` next to `main.js`:
+
+  ```ini
+  ; One block per game build: the TimeDateStamp of PBZ.exe's PE header, in decimal.
+  [1795633005]
+  ; RVA in PBZ.exe (hex) = old bytes -> new bytes (the same count, 1 to 32)
+  0693d1f1 = 83 fd 05 -> 83 fd 0b
+  ```
+
+  The loader writes the block of the running game build once, at game start, before the game's own code runs. It first checks every old byte: if one differs, or if no block fits the build, it writes nothing of that mod, and `loader.log` says why. Alt+F5 neither removes nor repeats a patch, so a change of `patches.txt` needs a game restart. After a game update, add a block for the new build. Players can refuse all code patches with `AllowCodePatches=0`.
 
 ## How it works
 
@@ -108,7 +120,7 @@ You need [llvm-mingw](https://github.com/mstorsjo/llvm-mingw) `20261020` (UCRT, 
 npm ci
 .\build.ps1 -Compiler C:\path\to\llvm-mingw\bin\clang++.exe -Test -GameExe C:\path\to\PBZ.exe
 npm test
-.\package.ps1 -Version 2.1.0
+.\package.ps1 -Version 2.2.0
 ```
 
 `-GameExe` is optional, and it only reads the file. The zips land in `releases/`. Offline tests do not replace a test in the game: `tests/game-fixture/loader-check` is a mod for that, and `tests/verify-run.ps1` checks a log.
@@ -189,6 +201,8 @@ Version=1
 Enabled=1
 ; 0 表示拒绝修改游戏脚本的 pak MOD。
 AllowScriptPaks=1
+; 0 表示拒绝 MOD 的代码补丁（patches.txt）。
+AllowCodePatches=1
 
 [Mods]
 ; 0 表示关闭单个 MOD。
@@ -203,6 +217,16 @@ MOD 是一个文件夹，例如 `ProjectPBZ/PBZModLoader/mods/my-mod/`，其中�
 - **模块与游戏中相同。** 用 `require('./helper')` 引用自己的文件（包括 JSON），用 `require('ue')`、`require('puerts')` 或 `require('Library/TsHelper')` 引用游戏模块。
 - **导出 `stop()`。** 加载器通过运行 `main.js` 启动 MOD。重载前会调用并等待 `stop()`，请在其中清除定时器并取消事件订阅。如果缺少 `stop()` 或清理失败，将保留现有实例，不加载新版本。
 - **查看日志。** 以 `[PBZMOD]` 开头的 `console.log` 内容会写入 `loader.log`，游戏的警告和错误也会写入。
+- **代码补丁：JavaScript 做不到时。** 少数修改需要改动游戏的机器码，例如编译在其中的常量。请把 `patches.txt` 放在 `main.js` 旁边：
+
+  ```ini
+  ; 每个游戏版本一个区块：PBZ.exe 的 PE 头中的 TimeDateStamp，十进制。
+  [1795633005]
+  ; PBZ.exe 中的 RVA（十六进制）= 旧字节 -> 新字节（数量相同，1 到 32 个）
+  0693d1f1 = 83 fd 05 -> 83 fd 0b
+  ```
+
+  加载器在游戏启动时、游戏自身代码运行之前，写入与当前游戏版本对应的区块，只写一次。它会先检查所有旧字节：只要有一个不同，或者没有与当前版本对应的区块，就不写入该 MOD 的任何内容，并在 `loader.log` 中说明原因。Alt+F5 不会移除也不会重复写入补丁，因此修改 `patches.txt` 后需要重启游戏。游戏更新后，请为新版本添加区块。玩家可以用 `AllowCodePatches=0` 拒绝所有代码补丁。
 
 ## 工作原理
 
@@ -236,7 +260,7 @@ MOD 是一个文件夹，例如 `ProjectPBZ/PBZModLoader/mods/my-mod/`，其中�
 npm ci
 .\build.ps1 -Compiler C:\path\to\llvm-mingw\bin\clang++.exe -Test -GameExe C:\path\to\PBZ.exe
 npm test
-.\package.ps1 -Version 2.1.0
+.\package.ps1 -Version 2.2.0
 ```
 
 `-GameExe` 是可选的，只读取该文件。压缩包生成在 `releases/`。离线测试不能代替游戏内测试：`tests/game-fixture/loader-check` 是用于游戏内测试的 MOD，`tests/verify-run.ps1` 用于检查日志。

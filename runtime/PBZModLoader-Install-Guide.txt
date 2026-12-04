@@ -44,6 +44,8 @@ Without ProjectPBZ\PBZModLoader\mods.ini, every mod loads. Create the file only 
     Enabled=1
     ; 0 refuses pak mods that change game scripts.
     AllowScriptPaks=1
+    ; 0 refuses the code patches of mods (patches.txt).
+    AllowCodePatches=1
     [Mods]
     ; my-mod=0 turns one mod off.
 
@@ -128,6 +130,8 @@ Mods Menu 0.9.0 或更高版本可与本加载器同时运行。请从其页面�
     Enabled=1
     ; 0 表示拒绝修改游戏脚本的 pak MOD。
     AllowScriptPaks=1
+    ; 0 表示拒绝 MOD 的代码补丁（patches.txt）。
+    AllowCodePatches=1
     [Mods]
     ; my-mod=0 表示关闭单个 MOD。
 

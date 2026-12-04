@@ -224,6 +224,11 @@ extern "C" void pbz_initialize() noexcept {
         log(std::string("script validation adapters installed; slot=")+utf8(slot)+"; embedded script bytes="+std::to_string(embeddedScriptSize)+
             "; changed game scripts="+(allowScriptPaks?"allowed":"not allowed"));
         log("native hooks installed; configuration published");
+        // Code patches of MODs come after the loader's own hooks, so a patch can never take their bytes, and before
+        // the game's own code runs, so no save is loaded yet.
+        auto codePatches=ini(modRoot/L"mods.ini",L"Loader",L"AllowCodePatches");
+        if(!codePatches.empty() && number(codePatches,1)==0) log("code patches of MODs not written: Loader.AllowCodePatches=0");
+        else applyModCodePatches(GetCurrentProcess(),base,image,modRoot);
         HANDLE worker=CreateThread(nullptr,0,monitor,(void*)installed.slab,0,nullptr);
         if(worker) CloseHandle(worker); else log("ERROR monitor: CreateThread failed; MOD loading remains enabled");
     } catch(const std::exception& e) { log(std::string("MODs skipped: ")+e.what()+"; original game continues"); }

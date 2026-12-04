@@ -10,7 +10,98 @@ void capture(void* context,const FString* name,void* argv) {
     assert(std::wstring(name->data)==L"PBZModLoader/bootstrap");
     assert(name->count==22 && name->capacity==22);
 }
+// Code patch tests write into this function; it is never called.
+extern "C" __attribute__((noinline,used)) int codePatchTarget(int x) { return x*x*7+x*13+0x5a5a5a5a; }
+static const unsigned char codePatchData[64]={1};
+static bool parseFails(const std::string& text,const char* expected) {
+    try { parseCodePatches(text); } catch(const std::exception& e) { return std::string(e.what()).find(expected)!=std::string::npos; }
+    return false;
+}
+static std::string hexBytes(const Bytes& bytes) {
+    std::ostringstream s; for(auto b:bytes) s<<std::hex<<std::setfill('0')<<std::setw(2)<<(int)b<<' '; return s.str();
+}
+static void codePatchTests() {
+    auto blocks=parseCodePatches("\xef\xbb\xbf; comment\n[1795633005] ; build\n0693d1f1 = 83 fd 05 -> 83 fd 0b\r\n0x0693D21E=83 f8 06->83 f8 0c # cmp\n\n[12]\n10 = 90 -> cc\n");
+    assert(blocks.size()==2 && blocks[0].stamp==1795633005 && blocks[0].sites.size()==2 && blocks[1].stamp==12);
+    assert(blocks[0].sites[0].rva==0x693d1f1 && blocks[0].sites[0].old==Bytes({0x83,0xfd,0x05}) && blocks[0].sites[0].now==Bytes({0x83,0xfd,0x0b}));
+    assert(blocks[0].sites[1].rva==0x693d21e && blocks[1].sites[0].now==Bytes({0xcc}));
+    assert(parseCodePatches("; nothing\n").empty());
+    assert(parseFails("10 = 90 -> cc\n","before the first"));
+    assert(parseFails("[0x10]\n","decimal"));
+    assert(parseFails("[1]\n[1]\n10 = 90 -> cc\n","second block"));
+    assert(parseFails("[1]\n","has no site"));
+    assert(parseFails("[1]\n10 = 9 -> cc\n","two hex digits"));
+    assert(parseFails("[1]\n10 = 90 90 -> cc\n","same count"));
+    assert(parseFails("[1]\n10 = 90 -> 90\n","equal the old"));
+    assert(parseFails("[1]\n10 = 90 90 -> cc cc\n11 = 90 -> cc\n","overlaps"));
+    assert(parseFails("[1]\n123456789 = 90 -> cc\n","8 hex digits"));
+    assert(parseFails("[1]\n10 90 -> cc\n","<rva> ="));
+    {
+        std::string old,now;
+        for(int i=0;i<33;++i) { old+="90 "; now+="cc "; }
+        assert(parseFails("[1]\n10 = "+old+"-> "+now+"\n","1 to 32"));
+    }
+    assert(parseFails(std::string(CODE_PATCH_FILE_LIMIT+1,' '),"64 KiB"));
+    {
+        std::string many="[1]\n";
+        for(int i=0;i<257;++i) many+=hexNumber(0x100+i*2).substr(2)+" = 90 -> cc\n";
+        assert(parseFails(many,"more than 256"));
+    }
+    HANDLE process=GetCurrentProcess();
+    const U64 base=(U64)GetModuleHandleW(nullptr);
+    const auto image=snapshotImage(process,base);
+    const size_t rva=(size_t)((U64)&codePatchTarget-base), dataRva=(size_t)((U64)codePatchData-base);
+    Bytes original(8); read(process,base+rva,original.data(),original.size());
+    auto flipped=[](Bytes b) { for(auto& v:b) v^=0xff; return b; };
+    auto current=[&](size_t at,size_t n) { Bytes b(n); read(process,base+at,b.data(),n); return b; };
+    MEMORY_BASIC_INFORMATION before{}; VirtualQuery((void*)(base+rva),&before,sizeof(before));
+    // All or nothing: a second site that differs leaves the first one unwritten.
+    const std::vector<CodePatch> bad={{rva,Bytes(original.begin(),original.begin()+4),flipped(Bytes(original.begin(),original.begin()+4))},
+        {rva+4,flipped(Bytes(original.begin()+4,original.end())),Bytes(original.begin()+4,original.end())}};
+    bool refused=false; try { writeCodePatches(process,base,image,bad); } catch(const std::exception& e) { refused=std::string(e.what()).find("site 2")!=std::string::npos; }
+    assert(refused && current(rva,8)==original);
+    refused=false; try { writeCodePatches(process,base,image,{{dataRva,Bytes({1}),Bytes({2})}}); } catch(const std::exception& e) { refused=std::string(e.what()).find("outside the game's code")!=std::string::npos; }
+    assert(refused && codePatchData[0]==1);
+    const std::vector<CodePatch> good={{rva,Bytes(original.begin(),original.begin()+3),flipped(Bytes(original.begin(),original.begin()+3))},
+        {rva+5,Bytes(original.begin()+5,original.end()),flipped(Bytes(original.begin()+5,original.end()))}};
+    writeCodePatches(process,base,image,good);
+    auto expected=flipped(original); expected[3]=original[3]; expected[4]=original[4];
+    assert(current(rva,8)==expected);
+    MEMORY_BASIC_INFORMATION after{}; VirtualQuery((void*)(base+rva),&after,sizeof(after));
+    assert(after.Protect==before.Protect);
+    // Written already: the same patch again finds other bytes and writes nothing.
+    refused=false; try { writeCodePatches(process,base,image,good); } catch(const std::exception&) { refused=true; }
+    assert(refused && current(rva,8)==expected);
+    patch(process,base+rva,original);
+    // Through a MOD folder: only an enabled MOD, only the block of this build.
+    auto root=fs::temp_directory_path()/(L"pbz-code-patch-test-"+std::to_wstring(GetCurrentProcessId()));
+    fs::create_directories(root/L"mods/patcher");
+    { std::ofstream f(root/L"mods/patcher/main.js"); f<<"module.exports={};"; }
+    const auto stamp=imageStamp(process,base);
+    auto site=hexNumber(rva).substr(2)+" = "+hexBytes(Bytes(original.begin(),original.begin()+2))+"-> "+hexBytes(flipped(Bytes(original.begin(),original.begin()+2)))+"\n";
+    auto writeFiles=[&](const std::string& patches,const std::string& modsIni) {
+        { std::ofstream f(root/L"mods/patcher/patches.txt",std::ios::binary); f<<patches; }
+        { std::ofstream f(root/L"mods.ini"); f<<modsIni; }
+        WritePrivateProfileStringW(nullptr,nullptr,nullptr,(root/L"mods.ini").c_str());
+    };
+    writeFiles("["+std::to_string(stamp+1)+"]\n"+site,"[Loader]\nVersion=1\n");
+    applyModCodePatches(process,base,image,root);
+    assert(current(rva,8)==original);
+    writeFiles("["+std::to_string(stamp)+"]\n"+site,"[Loader]\nVersion=1\n[Mods]\npatcher=0\n");
+    applyModCodePatches(process,base,image,root);
+    assert(current(rva,8)==original);
+    writeFiles("["+std::to_string(stamp)+"]\n"+site+"zz\n","[Loader]\nVersion=1\n");
+    applyModCodePatches(process,base,image,root);
+    assert(current(rva,8)==original);
+    writeFiles("["+std::to_string(stamp+1)+"]\n10 = 90 -> cc\n["+std::to_string(stamp)+"]\n"+site,"[Loader]\nVersion=1\n");
+    applyModCodePatches(process,base,image,root);
+    assert(current(rva,2)==flipped(Bytes(original.begin(),original.begin()+2)) && current(rva+2,6)==Bytes(original.begin()+2,original.end()));
+    patch(process,base+rva,original);
+    fs::remove_all(root);
+    std::cout<<"PASS code patches: file format and its errors, all or nothing, outside the code, protection kept, only enabled MODs and the block of this build\n";
+}
 int main() {
+    codePatchTests();
     HANDLE process=GetCurrentProcess();
     auto slab=(U64)VirtualAlloc(nullptr,SLAB_SIZE,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE); assert(slab);
     auto start=startStub(slab,(U64)&capture); write(process,slab,start.data(),start.size());

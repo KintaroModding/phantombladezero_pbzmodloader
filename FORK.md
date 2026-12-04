@@ -28,6 +28,7 @@ The goal is the fewest files in the game. A player installs one DLL, its start f
 | Settings | `mods.ini` required, `generated-config.js` written | `mods.ini` optional, nothing generated |
 | Log | a new folder per run | one `loader.log` per start, about 8 MB at most |
 | Pak mods that change game scripts | refused by the game | allowed; `[Loader] AllowScriptPaks=0` turns it off |
+| Code patches | none | a mod's `patches.txt`: checked bytes of the game's code, written at game start, all or nothing per mod; `[Loader] AllowCodePatches=0` turns it off |
 
 How the scripts reach the game without a script file: the game asks for its first module on disk. The loader names its start file,
 `Content/JavaScript/PBZModLoader/bootstrap.js` (module `PBZModLoader/bootstrap`, the name upstream uses), and replaces its bytes at the existing validator
@@ -73,6 +74,8 @@ on top of them.
 | 2026-11-05 | `src/script-manager.js`, `tests/manager.test.cjs` | The Alt+F5 message on screen is English, then a dash, then the author's Chinese text. Its box is wider, 1600 instead of 800, so that the longer text fits. |
 | 2026-11-05 | `README.md`, `FORK.md`, `openmods.json` | The texts now call this an official fork: the author gave the source code, added the license and trusts KintaroModding to take the project forward. |
 | 2026-11-07 | `src/signatures.hpp`, `src/proxy.cpp`, `scripts/embed-script.cjs`, `package.ps1`, `tests/`, READMEs, install guide, `docs/MOD-MANAGER.md` | Version 2.1.0. The package ships the placeholder start file `ProjectPBZ/Content/JavaScript/PBZModLoader/bootstrap.js`, and the loader starts from it as `PBZModLoader/bootstrap`, so Mods Menu 0.9.0 runs beside it. `oldLayout` no longer removes that folder, only the files 1.0.x left in it. |
+| 2026-12-04 | `src/code-patches.hpp` (new), `src/core.hpp`, `src/proxy.cpp`, `tests/native.cpp`, READMEs, install guide, template README | Version 2.2.0. Code patches of mods: `patches.txt` next to a mod's `main.js` names, per game build, sites of the game's code with their old and new bytes. At game start, after the loader's own hooks and before the game's code runs, the loader checks every old byte and writes a mod's patches only when all match. `[Loader] AllowCodePatches=0` turns it off. `config()` now builds on `modList()`, which the patches use too; its JSON is unchanged. |
+| 2026-12-04 | `tests/signatures.cpp` | The signature test knows Steam build 26936481 (patch 1.0304629, 2026-11-28); its main sites are the ones the loader logged in the game that day. This build lists neither script slot, so there only the start file starts the loader. |
 
 ## Build
 
