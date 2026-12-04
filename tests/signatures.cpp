@@ -24,13 +24,25 @@ int main(int argc,char** argv) {
     auto image=loadFile(fs::u8path(argv[1]));
     auto original=resolveSites(image);
     // Regression expectations belong only in tests, never in the resolver.
-    const bool november=original.call==0x66c3e1b;
-    assert(original.call==(november?0x66c3e1b:0x6686768) && original.start==(november?0x62cc850:0x6284a20));
-    assert((original.loggers==(november?std::array<size_t,3>{0x62eee00,0x62f6830,0x62e9c40}:std::array<size_t,3>{0x62ab700,0x62b2e00,0x62a56b0})));
+    // Steam build 26936481 (patch 1.0304629, 2026-11-28) has the November layout and its script validators.
+    const bool patch1128=original.call==0x668a2fb;
+    const bool november=original.call==0x66c3e1b || patch1128;
+    if(patch1128) {
+        assert(original.start==0x629b220);
+        assert((original.loggers==std::array<size_t,3>{0x62bd110,0x62c4b40,0x62b7f50}));
+    } else {
+        assert(original.call==(november?0x66c3e1b:0x6686768) && original.start==(november?0x62cc850:0x6284a20));
+        assert((original.loggers==(november?std::array<size_t,3>{0x62eee00,0x62f6830,0x62e9c40}:std::array<size_t,3>{0x62ab700,0x62b2e00,0x62a56b0})));
+    }
     const size_t callOffset=november?29:27;
     if(november) {
-        assert(original.validateBytes==0x62f65a0 && original.validateText==0x62f65e0);
-        assert((original.validationCalls==std::array<size_t,5>{0x61ec4da,0x61eee5f,0x61ef162,0x61fe5bb,0x61ebce0}));
+        if(patch1128) {
+            assert(original.validateBytes==0x62c48b0 && original.validateText==0x62c48f0);
+            assert((original.validationCalls==std::array<size_t,5>{0x61badba,0x61bd73f,0x61bda42,0x61ccdeb,0x61ba5c0}));
+        } else {
+            assert(original.validateBytes==0x62f65a0 && original.validateText==0x62f65e0);
+            assert((original.validationCalls==std::array<size_t,5>{0x61ec4da,0x61eee5f,0x61ef162,0x61fe5bb,0x61ebce0}));
+        }
         auto rejectValidation=[&] { bool rejected=false; try {resolveSites(image);} catch(const std::exception&) {rejected=true;} assert(rejected); };
         auto at=original.validateBytes; auto saved=image.bytes[at]; image.bytes[at]=0xcc; rejectValidation(); image.bytes[at]=saved;
         at=original.validationCalls[3]+1; saved=image.bytes[at]; image.bytes[at]^=1; rejectValidation(); image.bytes[at]=saved;
@@ -50,8 +62,14 @@ int main(int argc,char** argv) {
         std::copy(savedText.begin(),savedText.end(),image.bytes.begin()+original.validateText);
         std::cout<<"PASS validators already hooked by another tool, other changed entries rejected\n";
         // The game must list the slot script; a build that dropped it falls to the next one, then to none.
-        assert(std::wstring(chooseScriptSlot(image).module)==SCRIPT_SLOTS[0].module);
-        assert(imageListsScript(image,SCRIPT_SLOTS[1].listed));
+        if(patch1128) {
+            // This build lists neither slot script: only the start file PBZModLoader/bootstrap.js starts the loader.
+            bool none=false; try { chooseScriptSlot(image); } catch(const std::exception&) { none=true; }
+            assert(none);
+        } else {
+            assert(std::wstring(chooseScriptSlot(image).module)==SCRIPT_SLOTS[0].module);
+            assert(imageListsScript(image,SCRIPT_SLOTS[1].listed));
+        }
         assert(!imageListsScript(image,L"project/no/such/script.js"));
         std::cout<<"PASS script slot listed by the game\n";
     }
